@@ -6,7 +6,13 @@ Each detection is treated as a tested hypothesis, with positive and negative tes
 
 > EURECOM semester project, Fall 2026. Security in Computer Systems and Communications. Supervisor: Aurélien Francillon.
 
-**Current work:** the first detection, D01 (Suspicious LSASS Access, T1003.001), is documented end to end in [`analytics/D01-lsass-access`](./analytics/D01-lsass-access/README.md): four execution variants against four Sysmon telemetry types, a tuned Sigma rule, a measured baseline, and stated limitations. It is the worked example of the methodology below.
+**Completed so far:** three detection studies, each with its tests, evidence and limits.
+
+- [D01, LSASS credential dumping](./analytics/D01-lsass-access/README.md): four dumping methods tested against four signals. No single signal caught them all, but two rules together did. Compared with the public SigmaHQ rules.
+- [D02, PowerShell download cradles](./analytics/D02-powershell/README.md): simple obfuscation beats keyword rules. A rule on the network connection caught every variant I tested.
+- [D03, lateral movement](./analytics/D03-lateral-movement/README.md): SigmaHQ rules can recognise wmiexec, psexec and WinRM, but can the logs show where the attack came from? Directly for wmiexec, with one extra audit setting for psexec, and not reliably for WinRM.
+
+**Next:** DCSync, then a full attack chain from the workstation to the domain controller, investigated from a single alert.
 
 ---
 
@@ -63,29 +69,32 @@ Attack outcomes are classified precisely (prevented, executed and detected, exec
 | 1. Lab infrastructure | AD, Sysmon, Splunk, Kali, Atomic Red Team | done |
 | | Wazuh (second SIEM), TheHive + Cortex | planned |
 | 2. Detection engineering | Sigma rules across ATT&CK tactics, deployed to both SIEMs | active |
-| 3. Attack chains | Multi-step scenarios, per-step detection evaluation | planned |
+| 3. Attack chains | Chain A: from credential theft on the workstation to DCSync on the domain controller | next |
+| | Chain B: from a standard user to the domain through AD CS | planned, if time allows |
 | 4. Resilience / evasion | Bypass own rules, analyse, improve, regression-test | planned |
 | 5. Incident response and automation | Full cases in TheHive, IOC enrichment, Python automation, SOAR | planned |
 | 6. Analysis and reporting | ATT&CK Navigator coverage heatmap, Wazuh vs. Splunk comparison, report | planned |
 
-The project is currently in Phase 2. Detection analytics are built Splunk-first, then re-deployed and compared on Wazuh in Phase 6.
+Phase 2 is active and Phase 3 comes next. Detection analytics are built Splunk-first, then re-deployed and compared on Wazuh in Phase 6.
 
 ---
 
 ## Scope, detections
 
-8 detections and 2 correlations, with 4 resilience studies against the strongest detections.
+The initial scope is 8 detections and 2 correlations, with 4 resilience studies against the strongest detections. DCSync and AD CS were added along the way.
 
 | ID | Objective | ATT&CK | Tactic | Status |
 |---|---|---|---|---|
 | D01 | Suspicious LSASS access | T1003.001 | Credential Access | complete (Splunk) |
 | D02 | Suspicious PowerShell execution | T1059.001 | Execution | complete (Splunk) |
-| D03 | Suspicious service-ticket requests (Kerberoasting) | T1558.003 | Credential Access | planned |
-| D04 | Suspicious remote service execution | T1021.002 / T1569.002 | Lateral Movement | planned |
+| D03 | Lateral movement and source attribution (wmiexec, psexec, WinRM) | T1047 / T1021.002 / T1569.002 / T1021.006 | Lateral Movement / Execution | complete (Splunk) |
+| D04 | Suspicious service-ticket requests (Kerberoasting) | T1558.003 | Credential Access | planned |
 | D05 | Suspicious account privilege assignment | T1098 | Persistence | planned |
 | D06 | Suspicious scheduled-task creation/modification | T1053.005 | Persistence / Execution | planned |
 | D07 | NTDS.dit extraction via shadow copy | T1003.003 | Credential Access | planned |
 | D08 | Security-monitoring / protection tampering | T1562.001 | Defense Evasion | planned |
+| New | DCSync | T1003.006 | Credential Access | next |
+| New | AD CS certificate abuse (ESC1) | T1649 | Credential Access | planned, if time allows |
 | C01 | Account creation then privilege assignment | | correlation | planned |
 | C02 | Credential access then remote execution | | correlation | planned |
 
