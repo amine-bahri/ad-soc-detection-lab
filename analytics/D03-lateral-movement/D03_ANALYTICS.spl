@@ -1,0 +1,50 @@
+``` D03: from a SigmaHQ alert to the source of the attack.
+    Set earliest and latest around the alert. A LogonId is only unique until the next reboot,
+    and a logon can be hours older than the command: if J1 says "not linked",
+    move earliest back towards the last reboot of the machine. ```
+
+
+``` J1: from a suspicious process to its logon (wmiexec, WinRM).
+    The times below are those of the wmiexec run. ```
+index=endpoint host=ADDC01 earliest="12/14/2026:15:10:00" latest="12/14/2026:15:16:00"
+  ( (source="XmlWinEventLog:Microsoft-Windows-Sysmon/Operational" EventCode=1
+      (ParentImage="*\\WmiPrvSE.exe" OR ParentImage="*\\wsmprovhost.exe" OR ParentImage="*\\winrshost.exe"))
+    OR (source="XmlWinEventLog:Security" EventCode=4624) )
+| eval lid=case(EventCode==1, lower(LogonId), EventCode==4624, lower(TargetLogonId))
+| eventstats
+    values(eval(if(EventCode==4624, LogonType, null())))                 as logon_type
+    values(eval(if(EventCode==4624, IpAddress, null())))                 as src_ip
+    values(eval(if(EventCode==4624, TargetUserName, null())))            as logon_account
+    values(eval(if(EventCode==4624, AuthenticationPackageName, null()))) as auth_pkg
+    by host, lid
+| where EventCode==1
+| eval src_ip=if(src_ip=="-", null(), src_ip)
+| eval attribution=case(
+    isnull(logon_type),                    "not linked",
+    logon_type=="3" AND isnotnull(src_ip), "NETWORK from ".src_ip,
+    logon_type=="3",                       "NETWORK, no source IP (WinRM)",
+    logon_type=="2",                       "local interactive",
+    true(),                                "logon type ".logon_type)
+| table _time host ParentImage Image CommandLine User lid attribution logon_account auth_pkg
+| sort - _time
+
+
+``` J2: from a service installation to the logon that requested it (psexec).
+    Needs event 4697, so the audit setting Security System Extension.
+    The times below are those of the second psexec run. ```
+index=endpoint host=ADDC01 earliest="12/16/2026:16:33:00" latest="12/16/2026:16:42:00"
+  source="XmlWinEventLog:Security" (EventCode=4697 OR EventCode=4624)
+| eval lid=case(EventCode==4624, lower(TargetLogonId), EventCode==4697, lower(SubjectLogonId))
+| eventstats
+    values(eval(if(EventCode==4624, LogonType, null())))                 as logon_type
+    values(eval(if(EventCode==4624, IpAddress, null())))                 as src_ip
+    values(eval(if(EventCode==4624, AuthenticationPackageName, null()))) as auth_pkg
+    by host, lid
+| where EventCode==4697
+| eval src_ip=if(src_ip=="-", null(), src_ip)
+| eval attribution=case(
+    isnotnull(src_ip),   "request from ".src_ip." (".auth_pkg.")",
+    isnull(logon_type),  "caller logon not in window",
+    true(),              "logon type ".logon_type.", no IP")
+| table _time host ServiceName ServiceFileName SubjectUserName lid attribution
+| sort - _time
