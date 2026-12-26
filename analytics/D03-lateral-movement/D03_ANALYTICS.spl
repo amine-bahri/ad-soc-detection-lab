@@ -48,3 +48,19 @@ index=endpoint host=ADDC01 earliest="12/16/2026:16:33:00" latest="12/16/2026:16:
     true(),              "logon type ".logon_type.", no IP")
 | table _time host ServiceName ServiceFileName SubjectUserName lid attribution
 | sort - _time
+
+
+``` J3: from a WinRM session to the machines that connected just after it started.
+    A clue, not proof: event 3 has no LogonId, so only the time links the two.
+    The window looks after the start because Sysmon logs the connection slightly late.
+    Use _time, not UtcTime: on this DC, the UtcTime of event 3 was wrong by several seconds.
+    The times below cover the 11 sessions of the study. ```
+index=endpoint host=ADDC01 earliest="12/14/2026:00:00:00" latest="12/26/2026:13:00:00"
+  source="XmlWinEventLog:Microsoft-Windows-Sysmon/Operational"
+  ( (EventCode=3 DestinationPort=5985 Initiated=false)
+    OR (EventCode=1 (Image="*\\wsmprovhost.exe" OR Image="*\\winrshost.exe")) )
+| eval conn_ip=if(EventCode==3, SourceIp, null())
+| sort 0 - _time
+| streamstats time_window=5s values(conn_ip) as candidate_ips
+| where EventCode==1
+| table _time host Image LogonId candidate_ips

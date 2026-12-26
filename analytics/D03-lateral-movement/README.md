@@ -2,7 +2,7 @@
 
 Public detection rules can recognise the usual lateral movement tools on a domain controller (DC). But an alert that says "someone ran a command remotely on the DC" leads straight to another question: **who did it, and from which machine?** I ran three common tools against a DC in my lab to see when the logs can answer that, and what extra logging it takes when they can't.
 
-In short: one tool can be traced directly, one needs a single extra audit setting, and one could not be traced reliably. Every conclusion below comes from runs I recorded in this lab.
+In short: one tool can be traced directly, one needs a single extra audit setting, and one can only be traced with certainty while the attacker is still connected. Every conclusion below comes from runs I recorded in this lab.
 
 ## The basics
 
@@ -37,7 +37,7 @@ The match is exact, but it only leads to the attacker if the command runs **in t
 | Machine | Role |
 |---|---|
 | `ADDC01`, 192.168.10.7 | The target: a Windows Server 2022 domain controller |
-| Kali, 192.168.10.250 | The attacker, with Impacket (wmiexec, psexec) and netexec (WinRM) |
+| Kali, 192.168.10.250 | The attacker, with Impacket (wmiexec, psexec), netexec and evil-winrm (WinRM) |
 | `Target-PC`, 192.168.10.100 | A Windows 10 workstation in the domain, used for one WinRM test |
 | Splunk | Collects and searches the logs |
 
@@ -126,7 +126,7 @@ The drawback is the volume: 36 events in less than an hour on an almost idle lab
 
 *Screenshots: [first run](./evidence/M2-a-kali.png), [the process](./evidence/M2-b-process.png), [SYSTEM's 4624 events](./evidence/M2-c-logon.png), [pipe rule](./evidence/M2-0-sigmahq-5.png), [event 7045](./evidence/M2-d-service.png), [audit settings](./evidence/M2-02-auditpol.png), [second run](./evidence/M2-02-kali.png), [event 4697](./evidence/M2-e-4697.png), [its event 4624](./evidence/M2-f-logon.png), [service rule](./evidence/M2-02-sigmahq-8.png), [event 5145](./evidence/M2-02-5145-all.png).*
 
-## WinRM: not traced reliably
+## WinRM: traced only while the session is open
 
 **How it works.** WinRM is the service built into Windows for remote administration. The client connects to the target over HTTP, on port 5985, logs in and sends its command. On the target, WinRM opens a session for that user, starts a process that runs the command, and sends the output back over HTTP. Unlike the other two tools, it needs neither a temporary file nor a new service.
 
@@ -163,7 +163,11 @@ To prove that they belong together, I need a value that is the same in both. The
 
 The **LogonGuid** can. It works like a reference number for a Kerberos ticket. The DC writes it in event 4769 when Target-PC requests the ticket, and the target writes it in event 4624 when that ticket is used to log in. If the two values are the same, [it is the same ticket](https://learn.microsoft.com/en-us/archive/blogs/ericfitz/deciphering-account-logon-events), so the IP in event 4769 is the source of the WinRM logon.
 
-In both of my runs, the two values were different, so I couldn't confirm that the ticket requested by Target-PC was the one used for the WinRM logon. All that is left is the same account at almost the same time, which is a good clue, not proof.
+In both of my runs, the two values were different, so I couldn't confirm that the ticket requested by Target-PC was the one used for the WinRM logon.
+
+I later realised that I had never checked whether the two values match for a normal connection. So I opened an ordinary file share from Target-PC to the DC, and they were different there too. It wasn't a one-off: since 15 December, the logons that do show Target-PC's IP had 16 different values, the ticket requests had 116, and not one appeared in both. The mismatch therefore says nothing about WinRM. In my lab, this comparison fails even when I know where the connection comes from.
+
+All that is left is the same account at almost the same time, which is a good clue, not proof.
 
 **Why I don't treat that clue as proof.** A few seconds after one of the Kerberos runs, two more 4624 events appeared for the same account, this time with Target-PC's IP. They looked like the missing piece, so I checked them:
 
@@ -172,7 +176,43 @@ In both of my runs, the two values were different, so I couldn't confirm that th
 
 They were probably another connection from Target-PC, unrelated to my command. I can't prove it, because neither machine recorded what that connection was. But if I had trusted the account and the time alone, I would probably have linked the wrong events.
 
-*Screenshots: [attack from Kali](./evidence/M3-a-kali.png), [the process](./evidence/M3-b-process.png), [its event 4624](./evidence/M3-c-logon.png), [Core rule, no result](./evidence/M3-0-sigmahq-3.png), [Core++ rule](./evidence/M3-0-sigmahq-12.png), [search for Kali's IP](./evidence/M3-no-kali-ip.png), [the three runs of the comparison](./evidence/V2-process.png).*
+*Screenshots: [attack from Kali](./evidence/M3-a-kali.png), [the process](./evidence/M3-b-process.png), [its event 4624](./evidence/M3-c-logon.png), [Core rule, no result](./evidence/M3-0-sigmahq-3.png), [Core++ rule](./evidence/M3-0-sigmahq-12.png), [search for Kali's IP](./evidence/M3-no-kali-ip.png), [the Kerberos tickets and logons](./evidence/V2-kerberos.png), [the three runs of the comparison](./evidence/V2-process.png).*
+
+### Asking the DC while the session is open
+
+The logs lost the address, but as long as a session is open, the WinRM service still knows who is connected. It can be asked directly on the DC:
+
+```powershell
+Get-WSManInstance -ResourceURI shell -Enumerate | Select ResourceUri, ClientIP, ProcessId, ShellRunTime
+```
+
+I kept three sessions open at the same time and ran a tagged command in each one:
+
+- a PowerShell session from Target-PC;
+- evil-winrm from Kali. It is an attack tool, but it uses PowerShell Remoting, so its commands run under `wsmprovhost.exe`, where the Core rule looks;
+- the netexec remote shell from Kali.
+
+![The open sessions, seen from the DC](./evidence/V3-live-sessions.png)
+
+The three sessions are the ones open for about a minute or less. The two older ones, also from Kali, were left over from earlier runs.
+
+The DC gives the right address for each session. But when several machines are connected, a list of addresses doesn't say which one ran the command in the alert. `ProcessId` does: it is the process that hosts the session, and Sysmon records the same number as the parent of the command.
+
+![The three commands, their parent process and their logon](./evidence/V3-commands.png)
+
+For the two PowerShell sessions, the link from the command to the address is exact, even though their 4624 events have no IP. For the remote shell, the DC gives no `ProcessId`. I can see that Kali is connected, but I can't prove that this command came from it.
+
+The other limit is time. Once the session is closed, there is nothing left to ask. I had to add a 45-second `ping` to the netexec command to keep its session open long enough to see it.
+
+### Once the session is closed
+
+Only the logs remain. The WinRM operational log has an event for each new session (event 91), but on this DC it doesn't contain the client's address.
+
+Sysmon does record the address, in event 3, when a machine connects to port 5985. That event has no LogonId, so it shares nothing with the session except the time. For each session, search J3 lists the machines whose connection was logged in the 5 seconds after it started.
+
+I ran it on the 11 WinRM sessions I had recorded so far. It gave one address for nine of them and nothing for the other two, including one of my own runs from Kali. I also chose the 5 seconds after looking at three of these sessions, so I wouldn't expect the same result everywhere. And if two machines connect within those 5 seconds, J3 can't tell them apart. It shows where to look first, but it is a clue, like the Kerberos one.
+
+*Screenshots: [the LogonGuid check on a file share](./evidence/V3-logonguid-control.png), [the same check on all the logons](./evidence/V3-logonguid-count.png), [event 91](./evidence/V3-event91.png), [result of J3](./evidence/J3-winrm.png).*
 
 ## Side by side
 
@@ -180,7 +220,7 @@ They were probably another connection from Target-PC, unrelated to my command. I
 |---|---|---|---|
 | wmiexec | The attacker's | Core and Core+ | **Yes**, directly from the LogonId |
 | psexec | SYSTEM's | Core+ by default, Core once event 4697 is on | **Yes**, through event 4697, once its audit setting is on |
-| WinRM | The attacker's | Core (PowerShell Remoting) or Core++ (remote shell) | **Not reliably**: the logon has no IP, and Kerberos only leaves a clue |
+| WinRM | The attacker's | Core (PowerShell Remoting) or Core++ (remote shell) | **Only while the session is open**, and down to the command only with PowerShell Remoting. Afterwards, only clues are left |
 
 ## An alert is not yet an attack
 
@@ -200,16 +240,17 @@ Knowing the source still doesn't prove bad intent. An administrator working remo
 2. **Security System Extension**, for event 4697 and psexec.
 3. **Detailed File Share**, only if the volume is acceptable, as extra confirmation.
 
-For WinRM, I have no tested solution. Logging every network connection (event 5156) should show the source, but in huge volumes and still without an exact link. The WinRM operational log is another candidate, but I haven't checked that it records the client's address.
+For WinRM, no log gave me an exact link. I would ask the DC for its open sessions as soon as the alert arrives, before closing anything, and make sure Sysmon records incoming connections to port 5985 for the cases where it is too late.
 
 ## Limits
 
 - One DC, one administrator account and no real admin activity, so I can't say how many false alerts these rules would produce.
 - The DC also issues the Kerberos tickets, so everything is in one log. With an ordinary server as the target, the ticket request and the logon would be on two machines, and harder to connect.
-- For WinRM, the login method and the way of sending the command changed together. I did not test the remote shell with Kerberos, or PowerShell Remoting with NTLM.
+- For WinRM, I did not test the remote shell with Kerberos.
+- I checked the LogonGuid only on a DC that was also the target. It may work on other networks.
 - The tools ran with their default settings. An attacker can change some of them, such as the psexec service name.
 
 ## Files
 
-- `D03_ANALYTICS.spl`: the two Splunk searches. J1 goes from a process to its logon (wmiexec, WinRM), and J2 from a service installation to the logon that requested it (psexec). I checked both against the recorded runs.
-- `evidence/`: the screenshots of each run. `M1` is wmiexec, `M2` psexec, `M3` and `V2` WinRM, `N4` the harmless WMI command. `J1` and `J2` are the two searches.
+- `D03_ANALYTICS.spl`: the three Splunk searches. J1 goes from a process to its logon (wmiexec, WinRM), and J2 from a service installation to the logon that requested it (psexec). J3 goes from a WinRM session to the machines that connected just after it started. I checked them against the recorded runs.
+- `evidence/`: the screenshots of each run. `M1` is wmiexec, `M2` psexec, `M3`, `V2` and `V3` WinRM, `N4` the harmless WMI command. `J1`, `J2` and `J3` are the three searches.
