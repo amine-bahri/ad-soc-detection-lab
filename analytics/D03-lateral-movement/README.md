@@ -122,7 +122,7 @@ Two SigmaHQ rules also need this event:
 - [Impacket PsExec Execution](https://github.com/SigmaHQ/sigma/blob/97a340da810a1dc0a0f937caf462c912a9923528/rules/windows/builtin/security/win_security_impacket_psexec.yml) (Core) looks for the `RemCom` pipes.
 - [Remote Service Activity via SVCCTL Named Pipe](https://github.com/SigmaHQ/sigma/blob/97a340da810a1dc0a0f937caf462c912a9923528/rules/windows/builtin/security/win_security_svcctl_remote_service.yml) (Core+) looks for `svcctl`.
 
-The drawback is the volume: 36 events in less than an hour on an almost idle lab. A real DC would log far more.
+The drawback is the volume: 30 events in less than an hour on an almost idle lab. A real DC would log far more.
 
 *Screenshots: [first run](./evidence/M2-a-kali.png), [the process](./evidence/M2-b-process.png), [SYSTEM's 4624 events](./evidence/M2-c-logon.png), [pipe rule](./evidence/M2-0-sigmahq-5.png), [event 7045](./evidence/M2-d-service.png), [audit settings](./evidence/M2-02-auditpol.png), [second run](./evidence/M2-02-kali.png), [event 4697](./evidence/M2-e-4697.png), [its event 4624](./evidence/M2-f-logon.png), [service rule](./evidence/M2-02-sigmahq-8.png), [event 5145](./evidence/M2-02-5145-all.png).*
 
