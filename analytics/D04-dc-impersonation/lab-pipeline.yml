@@ -1,0 +1,14 @@
+name: D04 lab values
+priority: 10
+vars:
+  dc_machine_accounts:
+    - 'ADDC01$'
+    - 'ADDC02$'
+  dc_ip_addresses:
+    - '192.168.10.7'
+    - '192.168.10.8'
+    - '::ffff:192.168.10.7'
+    - '::ffff:192.168.10.8'
+transformations:
+  - id: lab_values
+    type: value_placeholders

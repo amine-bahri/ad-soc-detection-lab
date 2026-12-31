@@ -1,0 +1,76 @@
+title: Machine Account Logon From An Address That Is Not A DC
+id: 7a1c1f0e-0b55-4f0c-9b7e-6a2b1d0c4e11
+name: machine_logon_from_non_dc
+status: experimental
+description: Part 1 of the correlation. Any machine account that opens a session on the DC from an address that is not a DC.
+author: Mohamed Amine Bahri
+date: 2026-12-31
+logsource:
+    product: windows
+    service: security
+detection:
+    selection:
+        EventID: 4624
+        TargetUserName|endswith: '$'
+    filter_main_dc_source:
+        IpAddress|expand: '%dc_ip_addresses%'
+    filter_main_self_loopback:
+        TargetUserSid:
+            - 'S-1-5-18'
+            - 'NT AUTHORITY\SYSTEM' # some forwarders translate the SID
+        IpAddress:
+            - '127.0.0.1'
+            - '::1'
+            - '::ffff:127.0.0.1'
+            - '-' # without an address and not SYSTEM: kept, because the replication itself is also required
+    filter_main_self_link_local:
+        TargetUserSid:
+            - 'S-1-5-18'
+            - 'NT AUTHORITY\SYSTEM' # some forwarders translate the SID
+        IpAddress|startswith: 'fe80:'
+    condition: selection and not 1 of filter_main_*
+level: informational
+---
+title: Replication Rights Used By A Machine Account
+id: 0c0f3a52-2f0b-4a55-8f3d-3f5a6b8f9d22
+name: replication_by_machine_account
+status: experimental
+description: Part 2 of the correlation. Same selection as the SigmaHQ rule 611eab06.
+author: Mohamed Amine Bahri
+date: 2026-12-31
+logsource:
+    product: windows
+    service: security
+detection:
+    selection:
+        EventID: 4662
+        Properties|contains:
+            - '1131f6ad-9c07-11d1-f79f-00c04fc2dcd2'
+            - '1131f6aa-9c07-11d1-f79f-00c04fc2dcd2'
+            - '9923a32a-3607-11d2-b9be-0000f87a36b2'
+            - '89e95b76-444d-4c62-991a-0facbeda640c'
+        SubjectUserName|endswith: '$'
+    filter_main_system:
+        SubjectUserSid|startswith: 'S-1-5-18'
+    condition: selection and not filter_main_system
+level: informational
+---
+title: Replication By A Machine Account From An Address That Is Not A DC
+id: c2b8d9a4-5e6f-4f1b-8a77-9d0e1f2a3b44
+status: experimental
+description: Event 4662 has no address, but the logon that opened its session does. The LogonId links the two.
+author: Mohamed Amine Bahri
+date: 2026-12-31
+correlation:
+    type: temporal
+    rules:
+        - machine_logon_from_non_dc
+        - replication_by_machine_account
+    aliases:
+        LogonId:
+            machine_logon_from_non_dc: TargetLogonId
+            replication_by_machine_account: SubjectLogonId
+    group-by:
+        - LogonId
+    timespan: 1h
+level: critical

@@ -1,0 +1,33 @@
+title: DC Machine Account Network Logon from Non-DC Source IP
+id: b2e4a719-3c8f-4d1b-a507-f83c2d56e901
+status: experimental
+description: Lab repair of the SigmaHQ rule with the same id. A logon from a local address is only ignored when it runs as SYSTEM. A logon without an address is ignored, as in the original.
+author: Swachchhanda Shrawan Poudel (Nextron Systems)
+date: 2026-07-29
+logsource:
+    product: windows
+    service: security
+detection:
+    selection:
+        EventID: 4624
+        TargetUserName|endswith: '$'
+        TargetUserName|expand: '%dc_machine_accounts%'
+    filter_main_dc_source:
+        IpAddress|expand: '%dc_ip_addresses%'
+    filter_main_no_address:
+        IpAddress: '-' # nothing to compare, so this rule cannot judge the logon
+    filter_main_self_loopback:
+        TargetUserSid: # a DC logging on to itself from a local address runs as SYSTEM
+            - 'S-1-5-18'
+            - 'NT AUTHORITY\SYSTEM' # some forwarders translate the SID
+        IpAddress:
+            - '127.0.0.1'
+            - '::1'
+            - '::ffff:127.0.0.1'
+    filter_main_self_link_local:
+        TargetUserSid:
+            - 'S-1-5-18'
+            - 'NT AUTHORITY\SYSTEM'
+        IpAddress|startswith: 'fe80:'
+    condition: selection and not 1 of filter_main_*
+level: critical

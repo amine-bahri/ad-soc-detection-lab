@@ -1,0 +1,64 @@
+``` D04 searches. Set earliest and latest to the window you study.
+    "published" = the SigmaHQ rule converted with sigma-cli, its address list filled with IPv4 addresses.
+    "repaired" = the version in rules/repaired, its address list filled with both forms. ```
+
+
+``` PORTRAIT: how the account ADDC02$ reaches ADDC01.
+    Run it on the real ADDC02 first, then on each run of the impostor. ```
+index=endpoint host=ADDC01 source="XmlWinEventLog:Security"
+  ((EventCode=4624 TargetUserName="ADDC02$") OR (EventCode=4768 TargetUserName="ADDC02$") OR (EventCode=4769 TargetUserName="ADDC02$@*"))
+| fillnull value="-" AuthenticationPackageName ServiceName TicketOptions
+| stats count by EventCode, IpAddress, AuthenticationPackageName, ServiceName, TicketOptions
+
+
+``` J4: from a replication to the logon that opened its session (same method as J1 in D03).
+    "no logon in this window" is not an alert: a real DC can keep a session open for hours.
+    Move earliest back, up to the last restart of ADDC01. ```
+index=endpoint host=ADDC01 source="XmlWinEventLog:Security" (EventCode=4662 OR EventCode=4624)
+| eval lid=case(EventCode==4662, lower(SubjectLogonId), EventCode==4624, lower(TargetLogonId))
+| eventstats
+    values(eval(if(EventCode==4624, IpAddress, null())))                 as src_ip
+    values(eval(if(EventCode==4624, AuthenticationPackageName, null()))) as auth_pkg
+    by host, lid
+| search EventCode=4662 (Properties="*1131f6aa-9c07-11d1-f79f-00c04fc2dcd2*" OR Properties="*1131f6ad-9c07-11d1-f79f-00c04fc2dcd2*")
+| fillnull value="no logon in this window" src_ip
+| fillnull value="-" auth_pkg
+| stats count min(_time) as first max(_time) as last by SubjectUserName, lid, src_ip, auth_pkg
+| convert ctime(first) ctime(last)
+
+
+``` R1 published (4662): a machine account used a replication right. Its repair is J4. ```
+index=endpoint host=ADDC01 source="XmlWinEventLog:Security" EventCode=4662 (Properties IN ("*1131f6ad-9c07-11d1-f79f-00c04fc2dcd2*", "*1131f6aa-9c07-11d1-f79f-00c04fc2dcd2*", "*9923a32a-3607-11d2-b9be-0000f87a36b2*", "*89e95b76-444d-4c62-991a-0facbeda640c*")) SubjectUserName="*$" NOT SubjectUserSid="S-1-5-18*"
+
+
+``` R2 published (4662): an ordinary account used a replication right. ```
+index=endpoint host=ADDC01 source="XmlWinEventLog:Security" EventCode=4662 (Properties IN ("*1131f6ad-9c07-11d1-f79f-00c04fc2dcd2*", "*1131f6aa-9c07-11d1-f79f-00c04fc2dcd2*", "*9923a32a-3607-11d2-b9be-0000f87a36b2*", "*89e95b76-444d-4c62-991a-0facbeda640c*")) NOT SubjectUserName="*$" NOT (SubjectDomainName="Window Manager" OR SubjectUserName IN ("NT AUT*", "MSOL_*"))
+
+
+``` R3 published (4624): ignores every fe80: source. ```
+index=endpoint host=ADDC01 source="XmlWinEventLog:Security" EventCode=4624 TargetUserName="*$" (TargetUserName IN ("ADDC01$", "ADDC02$")) NOT (IpAddress IN ("192.168.10.7", "192.168.10.8") OR IpAddress IN ("127.0.0.1", "::1", "::ffff:127.0.0.1", "-") OR IpAddress="fe80:*")
+
+
+``` R3 repaired: ignores a local address only when the session runs as SYSTEM.
+    A logon without an address is ignored, as in the published rule. ```
+index=endpoint host=ADDC01 source="XmlWinEventLog:Security" EventCode=4624 TargetUserName="*$" (TargetUserName IN ("ADDC01$", "ADDC02$")) NOT (IpAddress IN ("192.168.10.7", "192.168.10.8", "::ffff:192.168.10.7", "::ffff:192.168.10.8") OR IpAddress="-" OR ((TargetUserSid IN ("S-1-5-18", "NT AUTHORITY\\SYSTEM")) (IpAddress IN ("127.0.0.1", "::1", "::ffff:127.0.0.1"))) OR ((TargetUserSid IN ("S-1-5-18", "NT AUTHORITY\\SYSTEM")) IpAddress="fe80:*"))
+
+
+``` R4 published (4769): looks at the machine the ticket is FOR. ```
+index=endpoint host=ADDC01 source="XmlWinEventLog:Security" EventCode=4769 Status="0x0" ServiceName="*$" (ServiceName IN ("ADDC01$", "ADDC02$")) NOT (IpAddress IN ("192.168.10.7", "192.168.10.8") OR IpAddress IN ("127.0.0.1", "::1", "::ffff:127.0.0.1", "-") OR IpAddress="fe80:*")
+
+
+``` R4 repaired: looks at the account that ASKS for the ticket. ```
+index=endpoint host=ADDC01 source="XmlWinEventLog:Security" EventCode=4769 Status="0x0" (TargetUserName IN ("ADDC01$*", "ADDC02$*")) NOT (IpAddress IN ("192.168.10.7", "192.168.10.8", "::ffff:192.168.10.7", "::ffff:192.168.10.8") OR IpAddress IN ("127.0.0.1", "::1", "::ffff:127.0.0.1", "-"))
+
+
+``` R5 published (4768). ```
+index=endpoint host=ADDC01 source="XmlWinEventLog:Security" EventCode=4768 Status="0x0" TargetUserName="*$" (TargetUserName IN ("ADDC01$", "ADDC02$")) NOT (IpAddress IN ("192.168.10.7", "192.168.10.8") OR IpAddress IN ("127.0.0.1", "::1", "::ffff:127.0.0.1", "-") OR IpAddress="fe80:*")
+
+
+``` R5 repaired: both address forms, fe80: no longer ignored. ```
+index=endpoint host=ADDC01 source="XmlWinEventLog:Security" EventCode=4768 Status="0x0" TargetUserName="*$" (TargetUserName IN ("ADDC01$", "ADDC02$")) NOT (IpAddress IN ("192.168.10.7", "192.168.10.8", "::ffff:192.168.10.7", "::ffff:192.168.10.8") OR IpAddress IN ("127.0.0.1", "::1", "::ffff:127.0.0.1", "-"))
+
+
+``` NTLM clue (4624): no address needed. Keep it only if the real ADDC02 never logs on with NTLM. ```
+index=endpoint host=ADDC01 source="XmlWinEventLog:Security" EventCode=4624 TargetUserName="*$" (TargetUserName IN ("ADDC01$", "ADDC02$")) AuthenticationPackageName="NTLM"

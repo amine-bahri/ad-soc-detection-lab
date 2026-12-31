@@ -1,0 +1,24 @@
+title: DC Machine Account TGS Request from Non-DC Source IP
+id: e3f7c841-2a9d-4b5e-c018-d94b3e67f012
+status: experimental
+description: Lab repair of the SigmaHQ rule with the same id. It looks at who requests the ticket, not at the service requested. Link-local addresses are no longer ignored.
+author: Swachchhanda Shrawan Poudel (Nextron Systems)
+date: 2026-07-29
+logsource:
+    product: windows
+    service: security
+detection:
+    selection:
+        EventID: 4769
+        Status: '0x0'
+        TargetUserName|expand|startswith: '%dc_machine_accounts%' # written DC01$@DOMAIN in this event
+    filter_main_dc_source:
+        IpAddress|expand: '%dc_ip_addresses%' # in this event, IPv4 addresses are written ::ffff:192.0.2.1
+    filter_main_loopback:
+        IpAddress:
+            - '127.0.0.1'
+            - '::1'
+            - '::ffff:127.0.0.1'
+            - '-'
+    condition: selection and not 1 of filter_main_*
+level: high

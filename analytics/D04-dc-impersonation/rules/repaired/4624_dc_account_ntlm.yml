@@ -1,0 +1,17 @@
+title: DC Machine Account Logon Via NTLM
+id: 5b0f6c2e-6d0b-4b0e-9a53-0f1d6c7f2a41
+status: experimental
+description: Candidate rule for the lab. It uses no address. To keep only if a real second DC never logs on with NTLM.
+author: Mohamed Amine Bahri
+date: 2026-12-31
+logsource:
+    product: windows
+    service: security
+detection:
+    selection:
+        EventID: 4624
+        TargetUserName|endswith: '$'
+        TargetUserName|expand: '%dc_machine_accounts%'
+        AuthenticationPackageName: 'NTLM'
+    condition: selection
+level: high
