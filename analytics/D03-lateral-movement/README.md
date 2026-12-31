@@ -120,7 +120,7 @@ I call this trace indirect because the command's own LogonId is SYSTEM's and nev
 Two SigmaHQ rules also need this event:
 
 - [Impacket PsExec Execution](https://github.com/SigmaHQ/sigma/blob/97a340da810a1dc0a0f937caf462c912a9923528/rules/windows/builtin/security/win_security_impacket_psexec.yml) (Core) looks for the `RemCom` pipes.
-- [Remote Service Activity via SVCCTL Named Pipe](https://github.com/SigmaHQ/sigma/blob/97a340da810a1dc0a0f937caf462c912a9923528/rules/windows/builtin/security/win_security_svcctl_remote_service.yml) (Core+) looks for `svcctl`.
+- [Remote Service Activity via SVCCTL Named Pipe](https://github.com/SigmaHQ/sigma/blob/97a340da810a1dc0a0f937caf462c912a9923528/rules/windows/builtin/security/win_security_svcctl_remote_service.yml) (Core+) looks for `svcctl` and the word `WriteData`. My events hold the code `%%4417` instead, so the published rule matches none of the three ([check](./evidence/S0-4417-check.png)). A fix is [proposed on SigmaHQ](https://github.com/SigmaHQ/sigma/pull/6884), and I confirmed it there with one of these events.
 
 The drawback is the volume: 30 events in less than an hour on an almost idle lab. A real DC would log far more.
 
